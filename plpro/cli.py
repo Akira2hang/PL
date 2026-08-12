@@ -18,14 +18,9 @@ from typing import Sequence
 
 from plpro import AnalyzeConfig, analyze_file
 from plpro.models import AnalysisResult
+from plpro.report import summary_csv
 
 _SUPPORTED_EXTENSIONS = ('.txt', '.csv', '.dat', '.asc')
-
-_SUMMARY_HEADER = [
-    'filename', 'temperature_K', 'xunit', 'model', 'n_peaks', 'peak_idx',
-    'center', 'center_err', 'fwhm', 'fwhm_err', 'amplitude', 'amplitude_err',
-    'area', 'area_err', 'rmse', 'converged',
-]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -98,43 +93,6 @@ def _config_from_args(args: argparse.Namespace) -> AnalyzeConfig:
     )
 
 
-def _summary_rows(result: AnalysisResult) -> list[dict[str, object]]:
-    spectrum = result.spectrum
-    fit = result.fit
-    common = {
-        'filename': spectrum.name,
-        'temperature_K': ('' if spectrum.temperature is None
-                          else f'{spectrum.temperature:.1f}'),
-        'xunit': spectrum.xunit,
-        'model': fit.model if fit else '',
-        'n_peaks': len(fit.peaks) if fit else 0,
-        'rmse': f'{fit.rmse:.6g}' if fit else '',
-        'converged': bool(fit.converged) if fit else '',
-    }
-    if fit is None or not fit.peaks:
-        return [{**common, **{column: '' for column in (
-            'peak_idx', 'center', 'center_err', 'fwhm', 'fwhm_err',
-            'amplitude', 'amplitude_err', 'area', 'area_err')}}]
-    rows = []
-    for index, peak in enumerate(fit.peaks):
-        rows.append({**common, **{
-            'peak_idx': index,
-            'center': f'{peak.center:.6g}',
-            'center_err': ('' if peak.center_err is None
-                           else f'{peak.center_err:.6g}'),
-            'fwhm': f'{peak.fwhm:.6g}',
-            'fwhm_err': ('' if peak.fwhm_err is None
-                         else f'{peak.fwhm_err:.6g}'),
-            'amplitude': f'{peak.amplitude:.6g}',
-            'amplitude_err': ('' if peak.amplitude_err is None
-                              else f'{peak.amplitude_err:.6g}'),
-            'area': f'{peak.area:.6g}',
-            'area_err': ('' if peak.area_err is None
-                         else f'{peak.area_err:.6g}'),
-        }})
-    return rows
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point; returns the process exit code."""
     parser = build_parser()
@@ -168,11 +126,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f'OK   {file_path.name}: {len(result.fit.peaks) if result.fit else 0} peaks')
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    with (output_dir / 'summary.csv').open('w', newline='') as handle:
-        writer = csv.DictWriter(handle, fieldnames=_SUMMARY_HEADER)
-        writer.writeheader()
-        for result in results:
-            writer.writerows(_summary_rows(result))
+    (output_dir / 'summary.csv').write_text(
+        summary_csv(results), encoding='utf-8')
     with (output_dir / 'errors.csv').open('w', newline='') as handle:
         writer = csv.writer(handle)
         writer.writerow(['filename', 'error'])

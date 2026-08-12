@@ -9,7 +9,6 @@ the whole app works fully offline on ``127.0.0.1``.
 
 from __future__ import annotations
 
-import io as io_module
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -24,6 +23,8 @@ from flask import Flask, jsonify, request, send_from_directory
 from werkzeug.datastructures import FileStorage
 
 from plpro import AnalyzeConfig, analyze_spectrum, io
+from plpro.models import AnalysisResult
+from plpro.report import summary_csv
 
 MAX_CONTENT_LENGTH = 256 * 1024 * 1024  # 256 MB
 MAX_POINTS = 2000  # decimation target for browser traces
@@ -61,6 +62,7 @@ def create_app() -> Flask:
             return jsonify({'error': 'No files uploaded.'}), 400
 
         files_result = []
+        analyzed: list[AnalysisResult] = []
         errors: list[dict[str, str]] = []
         for upload in uploads:
             filename = upload.filename or 'unnamed'
@@ -70,15 +72,17 @@ def create_app() -> Flask:
                     text, name=filename, xunit=config.xunit,
                     temperature=config.temperature)
                 result = analyze_spectrum(spectrum, config)
+                analyzed.append(result)
                 files_result.append(_result_to_json(result))
             except (ValueError, OSError) as exc:
                 errors.append({'filename': filename, 'error': str(exc)})
 
-        summary_csv = _build_summary_csv(files_result, errors)
+        summary_csv_text = summary_csv(
+            analyzed, [(item['filename'], item['error']) for item in errors])
         return jsonify({
             'files': files_result,
             'errors': errors,
-            'summary_csv': summary_csv,
+            'summary_csv': summary_csv_text,
         })
 
     return app
@@ -196,32 +200,6 @@ def _result_to_json(result: object) -> dict:
         } for peak in fit_result.peaks] if fit_result else [],
         'components': components,
     }
-
-
-def _build_summary_csv(files_result: list[dict], errors: list[dict]) -> str:
-    """Builds the downloadable summary CSV string."""
-    import csv
-    buffer = io_module.StringIO()
-    writer = csv.writer(buffer)
-    writer.writerow(['filename', 'temperature_K', 'xunit', 'n_peaks',
-                     'peak_idx', 'center', 'fwhm', 'amplitude', 'area'])
-    for item in files_result:
-        for index, peak in enumerate(item['peaks']):
-            writer.writerow([
-                item['filename'],
-                item['temperature_K'] if item['temperature_K'] else '',
-                item['xunit'],
-                item['n_peaks'],
-                index,
-                f"{peak['center']:.6g}",
-                f"{peak['fwhm']:.6g}",
-                f"{peak['amplitude']:.6g}",
-                f"{peak['area']:.6g}",
-            ])
-    for error in errors:
-        writer.writerow([error['filename'], '', '', 0, '', 'error',
-                         error['error']])
-    return buffer.getvalue()
 
 
 app = create_app()

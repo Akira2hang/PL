@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from plpro import cli
+from plpro.report import SUMMARY_HEADER
 
 from tests.make_sample_data import make_sample_directory
 
@@ -24,7 +25,7 @@ def test_cli_batch(sample_dir: Path, tmp_path: Path) -> None:
     with summary.open() as handle:
         rows = list(csv.DictReader(handle))
     assert rows, 'summary.csv must have at least one peak row'
-    assert set(cli._SUMMARY_HEADER) <= set(rows[0].keys())
+    assert set(SUMMARY_HEADER) <= set(rows[0].keys())
     # One row per peak across all processed files.
     assert len(rows) >= 3 + 2 + 2 + 1
 
