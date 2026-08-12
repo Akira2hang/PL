@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PL 光谱自动处理</title>
+  <script src="plotly.min.js"></script>
+  <style>
+    :root {
+      --bg: #f6f8fa;
+      --panel: #ffffff;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #57606a;
+      --accent: #0969da;
+      --accent-soft: #ddf4ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    header {
+      padding: 14px 24px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    header h1 { font-size: 18px; margin: 0; }
+    header .sub { color: var(--muted); font-size: 13px; }
+    main { padding: 20px 24px; max-width: 1400px; margin: 0 auto; }
+
+    #dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 26px;
+      text-align: center;
+      color: var(--muted);
+      background: var(--panel);
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    #dropzone.drag, #dropzone:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .row { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 16px; }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .panel h2 { font-size: 14px; margin: 0 0 10px; color: var(--muted); }
+    #controls-panel { flex: 1 1 320px; }
+    #plots-panel { flex: 3 1 720px; }
+
+    .option-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+    select, input[type=number], input[type=text] {
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fff;
+      font-size: 13px;
+    }
+    button {
+      padding: 8px 16px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      cursor: pointer;
+      font-size: 13px;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .actions { display: flex; gap: 10px; margin-top: 14px; }
+
+    #fileList { margin-top: 12px; max-height: 220px; overflow-y: auto; }
+    .file-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .file-item:hover { background: #f0f6fc; }
+    .file-item.active { background: var(--accent-soft); border-color: var(--accent); }
+    .file-item .status { font-size: 12px; margin-left: auto; }
+    .ok { color: #1a7f37; }
+    .err { color: #cf222e; }
+    .file-item .x { margin-left: 6px; }
+
+    .plot { width: 100%; height: 340px; margin-bottom: 16px; }
+    .plot.small { height: 300px; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    td:first-child, th:first-child { text-align: left; }
+    tbody tr:hover { background: #f6f8fa; }
+
+    #spinner { display: none; margin-left: 10px; color: var(--muted); }
+    #spinner.show { display: inline; }
+    #errors { margin-top: 12px; color: var(--err); white-space: pre-wrap; }
+    #tableWrap { max-height: 320px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>PL 光谱自动处理</h1>
+    <span class="sub">基线扣除 · 归一化 · 多峰拟合 · 批量对比</span>
+  </header>
+
+  <main>
+    <div id="dropzone">
+      将 PL 光谱文件拖拽到此处,或点击选择文件(支持批量)
+      <input type="file" id="fileInput" multiple
+             accept=".txt,.csv,.dat,.asc" hidden>
+    </div>
+
+    <div class="row">
+      <div class="panel" id="controls-panel">
+        <h2>处理选项</h2>
+        <div class="option-grid">
+          <div><label>线型模型</label>
+            <select id="model">
+              <option value="voigt" selected>Voigt</option>
+              <option value="gauss">Gaussian</option>
+              <option value="lorentz">Lorentzian</option>
+              <option value="pseudo-voigt">Pseudo-Voigt</option>
+            </select>
+          </div>
+          <div><label>归一化</label>
+            <select id="normalize">
+              <option value="peak" selected>按峰强</option>
+              <option value="area">按面积</option>
+              <option value="none">不归一化</option>
+            </select>
+          </div>
+          <div><label>基线扣除</label>
+            <select id="baseline">
+              <option value="arpls" selected>arPLS(自动)</option>
+              <option value="0">不扣除</option>
+            </select>
+          </div>
+          <div><label>x 轴单位(留空自动识别)</label>
+            <select id="xunit">
+              <option value="" selected>自动</option>
+              <option value="nm">nm</option>
+              <option value="eV">eV</option>
+              <option value="meV">meV</option>
+              <option value="cm-1">cm⁻¹</option>
+            </select>
+          </div>
+          <div><label>峰数(auto 或数字)</label>
+            <input type="text" id="npeaks" value="auto">
+          </div>
+          <div><label>显著性阈值(可选)</label>
+            <input type="number" id="prominence" step="any" placeholder="auto">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="runBtn" class="primary">自动处理</button>
+          <button id="downloadCsv" disabled>下载汇总 CSV</button>
+          <span id="spinner">处理中…</span>
+        </div>
+        <div id="fileList"></div>
+        <div id="errors"></div>
+      </div>
+
+      <div class="panel" id="plots-panel">
+        <h2>单谱视图(点击左侧文件切换)</h2>
+        <div class="plot small" id="plotSpectrum"></div>
+        <div class="plot small" id="plotFit"></div>
+        <h2>归一化叠放对比</h2>
+        <div class="plot" id="plotOverlay"></div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2>拟合结果</h2>
+      <div id="tableWrap"><table id="resultTable"></table></div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
